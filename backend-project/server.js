@@ -49,14 +49,44 @@ app.post('/api/login', (req, res) => {
 
 // --- VISITOR ROUTES ---
 
+// Check if visitor is already active
+app.get('/api/visitor/check/:name', auth, (req, res) => {
+  const name = req.params.name.trim();
+  const sql = `
+    SELECT vi.vin_id FROM vistor_in vi
+    LEFT JOIN vistor_out vo ON vi.vin_id = vo.vin_id
+    WHERE TRIM(LOWER(vi.vin_name)) = LOWER(?) AND vo.vout_id IS NULL
+    LIMIT 1
+  `;
+  db.query(sql, [name], (err, results) => {
+    if (err) return res.status(500).json({ active: false });
+    res.json({ active: results.length > 0 });
+  });
+});
+
 // Check-in
 app.post('/api/visitor/checkin', auth, (req, res) => {
   const { vin_name, purpose } = req.body;
   if (!vin_name || !purpose) return res.status(400).json({ message: 'All fields required' });
-  const time_in = new Date();
-  db.query('INSERT INTO vistor_in (vin_name, time_in, purpose) VALUES (?, ?, ?)', [vin_name, time_in, purpose], (err, result) => {
+
+  const trimmedName = vin_name.trim();
+
+  const checkSql = `
+    SELECT vi.vin_id FROM vistor_in vi
+    LEFT JOIN vistor_out vo ON vi.vin_id = vo.vin_id
+    WHERE TRIM(LOWER(vi.vin_name)) = LOWER(?) AND vo.vout_id IS NULL
+    LIMIT 1
+  `;
+  db.query(checkSql, [trimmedName], (err, results) => {
     if (err) return res.status(500).json({ message: 'Check-in failed' });
-    res.json({ message: 'Visitor checked in', vin_id: result.insertId });
+    if (results.length > 0)
+      return res.status(409).json({ message: `"${trimmedName}" is already checked in. They must check out before checking in again.` });
+
+    const time_in = new Date();
+    db.query('INSERT INTO vistor_in (vin_name, time_in, purpose) VALUES (?, ?, ?)', [trimmedName, time_in, purpose], (err, result) => {
+      if (err) return res.status(500).json({ message: 'Check-in failed' });
+      res.json({ message: 'Visitor checked in successfully', vin_id: result.insertId });
+    });
   });
 });
 
